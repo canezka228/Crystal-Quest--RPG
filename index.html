@@ -1,0 +1,999 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Crystal Quest — Мини RPG</title>
+<meta name="description" content="Однофайловая веб-RPG: карта, бои, инвентарь, лавка, квест, сохранения." />
+<style>
+:root{
+  --bg:#071025; --panel:#0e1628; --card:#0b1530; --muted:#98aacd; --text:#e6eef9;
+  --accent:#7c5cff; --accent2:#00d1b2; --danger:#ff5a6b; --good:#22c55e; --gold:#f6c85a;
+  --border:rgba(255,255,255,0.04);
+  --radius:12px;
+  font-synthesis: none;
+}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0;font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial}
+body{
+  background: linear-gradient(180deg,#071025 0%, #071427 60%);
+  color:var(--text); -webkit-font-smoothing:antialiased; -moz-osx-font-smoothing:grayscale;
+  padding:12px;
+}
+.app{
+  max-width:1200px;margin:0 auto;display:grid;grid-template-columns:320px 1fr;gap:12px;
+}
+header{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;padding:10px;border-radius:12px;background:linear-gradient(180deg,rgba(255,255,255,0.02),transparent);border:1px solid var(--border)}
+.title{display:flex;gap:10px;align-items:center;font-weight:800}
+.logo{width:40px;height:40px;border-radius:10px;background:linear-gradient(135deg,var(--accent),var(--accent2));display:grid;place-items:center;font-weight:900}
+.controls{display:flex;gap:8px;align-items:center}
+.btn{background:var(--accent);color:#fff;padding:8px 12px;border-radius:10px;border:0;font-weight:700;cursor:pointer;box-shadow:0 8px 24px rgba(0,0,0,.45)}
+.btn.secondary{background:transparent;border:1px solid var(--border);color:var(--text);font-weight:700}
+.btn.ghost{background:transparent;border:1px dashed var(--border);color:var(--muted)}
+.btn.small{padding:6px 8px;font-size:.9rem}
+.panel{background:linear-gradient(180deg, rgba(255,255,255,0.015), transparent);border:1px solid var(--border);padding:12px;border-radius:12px}
+.stack{display:grid;gap:12px}
+
+/* LEFT COLUMN */
+.stats .row{display:flex;justify-content:space-between;align-items:center;margin-bottom:6px}
+.statbar{height:10px;background:rgba(255,255,255,0.02);border-radius:999px;overflow:hidden;border:1px solid rgba(255,255,255,0.02)}
+.statbar > i{display:block;height:100%;}
+.stat-hp{background:linear-gradient(90deg,#ff6b6b,#ff9657)}
+.stat-mp{background:linear-gradient(90deg,#60a5fa,#7c5cff)}
+.stat-xp{background:linear-gradient(90deg,#f6c85a,#f59e0b)}
+
+.inv-list{display:grid;gap:8px;margin-top:8px}
+.item{display:flex;justify-content:space-between;align-items:center;padding:8px;border-radius:8px;background:rgba(255,255,255,0.015);border:1px solid rgba(255,255,255,0.02)}
+.item button{padding:6px 8px;border-radius:8px;border:0;background:var(--accent2);color:#02111a;font-weight:700;cursor:pointer}
+
+/* RIGHT: game area */
+.game{display:grid;gap:12px}
+.map-area{display:grid;grid-template-columns:1fr 260px;gap:12px}
+.map{border-radius:12px;border:1px solid var(--border);overflow:hidden;background:#081226;position:relative}
+canvas{width:100%;height:auto;display:block;background:#061024}
+.minimap{padding:8px;border-radius:10px;border:1px solid var(--border);background:linear-gradient(180deg,rgba(255,255,255,0.01),transparent)}
+.mm-grid{display:grid;grid-template-columns:repeat(20,8px);gap:2px;justify-content:start}
+.mm-cell{width:8px;height:8px;border-radius:2px;background:#22345a}
+.legend{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;color:var(--muted);font-size:.85rem}
+.legend .tile{width:10px;height:10px;display:inline-block;border-radius:2px}
+
+/* battle/shop/dialog sections */
+.hidden{display:none}
+.battle-controls{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:8px}
+.battle-controls .btn{justify-content:center}
+.battle-log{margin-top:8px;background:rgba(0,0,0,0.18);padding:8px;border-radius:8px;font-size:0.95rem;color:var(--muted);max-height:120px;overflow:auto}
+
+/* footer and mobile */
+.mobile-controls{display:none;margin-top:8px;gap:8px}
+.kbd{background:rgba(255,255,255,0.02);border:1px solid var(--border);padding:6px 8px;border-radius:6px;font-family:ui-monospace,monospace}
+.note{color:var(--muted);font-size:.92rem}
+
+footer{grid-column:1/-1;text-align:center;color:var(--muted);margin-top:8px;font-size:.9rem}
+
+/* responsive */
+@media (max-width:980px){
+  .app{grid-template-columns:1fr; padding:8px}
+  .map-area{grid-template-columns:1fr}
+  .mobile-controls{display:flex}
+  header{flex-direction:column;gap:8px;align-items:flex-start}
+}
+</style>
+</head>
+<body>
+<div class="app" id="app">
+  <header>
+    <div class="title">
+      <div class="logo">💎</div>
+      <div>
+        <div>Crystal Quest</div>
+        <div style="font-size:.85rem;color:var(--muted)">Мини-RPG — убей босса, спаси кристалл</div>
+      </div>
+    </div>
+    <div class="controls">
+      <button class="btn small" id="newBtn">Новая игра</button>
+      <button class="btn small secondary" id="saveBtn">Сохранить</button>
+      <button class="btn small secondary" id="loadBtn">Загрузить</button>
+      <button class="btn small ghost" id="resetBtn">Сброс</button>
+    </div>
+  </header>
+
+  <!-- LEFT: stats, inventory, journal -->
+  <div class="stack">
+    <section class="panel stats" id="statsPanel">
+      <div class="row"><div><strong id="pName">Герой</strong> <span style="color:var(--muted)">• ур. <span id="pLvl">1</span></span></div><div class="note" id="pClass">Воин</div></div>
+      <div class="row"><div>HP</div><div id="hpTxt">30 / 30</div></div>
+      <div class="statbar"><i id="hpBar" style="width:100%" class="stat-hp"></i></div>
+
+      <div style="height:8px"></div>
+      <div class="row"><div>MP</div><div id="mpTxt">10 / 10</div></div>
+      <div class="statbar"><i id="mpBar" style="width:100%" class="stat-mp"></i></div>
+
+      <div style="height:8px"></div>
+      <div class="row"><div>XP</div><div id="xpTxt">0 / 10</div></div>
+      <div class="statbar"><i id="xpBar" style="width:0%" class="stat-xp"></i></div>
+
+      <div style="height:8px"></div>
+      <div class="row"><div>Золото</div><div id="gold">0</div></div>
+      <div style="height:8px"></div>
+      <div class="row"><div>Квест</div><div id="questTitle" class="note">Поговорить с жителем города</div></div>
+    </section>
+
+    <section class="panel">
+      <div style="display:flex;justify-content:space-between;align-items:center">
+        <strong>Инвентарь</strong><div class="note">Используй предметы в бою и вне боя</div>
+      </div>
+      <div class="inv-list" id="invList"></div>
+    </section>
+
+    <section class="panel">
+      <div style="display:flex;justify-content:space-between;align-items:center"><strong>Журнал</strong><button class="btn small ghost" id="clearLog">Очистить</button></div>
+      <div id="log" style="margin-top:8px;color:var(--muted);font-size:.95rem;max-height:260px;overflow:auto"></div>
+    </section>
+  </div>
+
+  <!-- RIGHT: map, battle, shop -->
+  <div class="game">
+    <div class="map-area">
+      <div class="map panel" id="mapPanel">
+        <canvas id="mapCanvas" width="800" height="480"></canvas>
+        <!-- overlay: HUD -->
+        <div id="overlay" style="position:absolute;left:12px;top:12px;color:var(--muted);font-weight:700"></div>
+      </div>
+      <div class="minimap panel">
+        <div style="display:flex;justify-content:space-between;align-items:center">
+          <strong>Миникарта</strong><span class="note">⬛ — местность</span>
+        </div>
+        <div class="mm-grid" id="mmGrid" style="margin-top:8px"></div>
+        <div class="legend">
+          <span><i class="tile" style="background:#1f3a6b"></i>Вода</span>
+          <span><i class="tile" style="background:#2e5a2e"></i>Лес</span>
+          <span><i class="tile" style="background:#3b7c3b"></i>Равнина</span>
+          <span><i class="tile" style="background:#6b7280"></i>Горы</span>
+          <span><i class="tile" style="background:#f59e0b"></i>Город</span>
+          <span><i class="tile" style="background:#8b5cf6"></i>Подземелье</span>
+          <span><i class="tile" style="background:#ef4444"></i>Босс</span>
+          <span><i class="tile" style="background:#ffffff"></i>Ты</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- dialog / shop / battle -->
+    <div class="panel" id="actionPanel">
+      <div id="dialogArea">
+        <div id="dialogText" style="min-height:40px">Игра готова. Перемещайся по карте (WASD / стрелки). Зайди в город, поговори с жителем, затем отправляйся в подземелье и побори босса.</div>
+        <div style="margin-top:8px;display:flex;gap:8px">
+          <button class="btn small" id="talkBtn">Поговорить</button>
+          <button class="btn small secondary" id="openShopBtn">Открыть лавку</button>
+        </div>
+      </div>
+
+      <div id="shopArea" class="hidden" style="margin-top:8px">
+        <div style="display:flex;justify-content:space-between;align-items:center">
+          <strong>Лавка</strong><div class="note">Золото: <span id="shopGold">0</span></div>
+        </div>
+        <div id="shopList" style="margin-top:8px;display:grid;gap:8px"></div>
+        <div style="margin-top:8px;display:flex;gap:8px;justify-content:flex-end">
+          <button class="btn small secondary" id="closeShopBtn">Выйти</button>
+        </div>
+      </div>
+
+      <div id="battleArea" class="hidden" style="margin-top:8px">
+        <div style="display:flex;justify-content:space-between;align-items:center">
+          <div><strong id="enemyName">Монстр</strong> <span class="note" id="enemyLevel"></span></div>
+          <div><span class="note">Ход: <strong id="turnInfo">Твой</strong></span></div>
+        </div>
+        <div id="enemyStats" style="margin-top:6px" class="note"></div>
+        <div class="battle-controls">
+          <button class="btn" data-act="atk">Атака</button>
+          <button class="btn" data-act="fire">Огненный шар (5 MP)</button>
+          <button class="btn" data-act="heal">Лечение (4 MP)</button>
+          <button class="btn secondary" data-act="item">Предмет</button>
+          <button class="btn secondary" data-act="def">Защита</button>
+          <button class="btn ghost" data-act="run">Сбежать</button>
+        </div>
+        <div class="battle-log" id="battleLog"></div>
+      </div>
+
+      <div style="margin-top:8px" class="mobile-controls">
+        <button class="btn small" id="btnUp">↑</button>
+        <button class="btn small" id="btnLeft">←</button>
+        <button class="btn small" id="btnDown">↓</button>
+        <button class="btn small" id="btnRight">→</button>
+      </div>
+    </div>
+
+  </div>
+
+  <footer>© <span id="year"></span> Crystal Quest — мини RPG. Удачи!</footer>
+</div>
+
+<script>
+/* =========================
+   Crystal Quest — полный однофайловый RPG
+   - карта (20x12), перемещение (WASD/стрелки)
+   - бои: атака, огненный шар, лечение, защита, предметы
+   - инвентарь, лавка, квест "Победи Босса"
+   - сохранение/загрузка (localStorage)
+   - мобильные кнопки, журнал/тоаст
+   ========================= */
+
+(() => {
+  // ----- Утилиты -----
+  const $ = (s)=>document.querySelector(s);
+  const $$ = (s)=>Array.from(document.querySelectorAll(s));
+  const rand = (n)=>Math.floor(Math.random()*n);
+  const clamp=(v,a,b)=>v<a?a:v>b?b:v;
+  const now = ()=>Date.now();
+  const storageKey = 'crystalquest_v1';
+
+  // ----- DOM -----
+  const canvas = $('#mapCanvas');
+  const ctx = canvas.getContext('2d');
+  const mmGrid = $('#mmGrid');
+  const invList = $('#invList');
+  const logEl = $('#log');
+  const hpTxt = $('#hpTxt'), mpTxt = $('#mpTxt'), xpTxt = $('#xpTxt'), pLvl = $('#pLvl'), pName = $('#pName');
+  const hpBar = $('#hpBar'), mpBar = $('#mpBar'), xpBar = $('#xpBar'), goldEl = $('#gold');
+  const questTitle = $('#questTitle');
+  const dialogText = $('#dialogText'), battleArea = $('#battleArea'), shopArea = $('#shopArea');
+  const actionPanel = $('#actionPanel'), overlay = $('#overlay');
+  const enemyName = $('#enemyName'), enemyLevel = $('#enemyLevel'), enemyStats = $('#enemyStats'), battleLog = $('#battleLog'), turnInfo = $('#turnInfo');
+  const shopGold = $('#shopGold');
+  const yearEl = $('#year'); yearEl.textContent = new Date().getFullYear();
+
+  // ----- World / map constants -----
+  const MAP_W = 20, MAP_H = 12;
+  const TILE = 40; // pixels in canvas coordinates (canvas size already set)
+  canvas.width = MAP_W * TILE;
+  canvas.height = MAP_H * TILE;
+
+  // Tile types
+  const T = {WATER:0, FOREST:1, PLAIN:2, MOUNTAIN:3, TOWN:4, DUNGEON:5, BOSS:6};
+  const tileColors = {
+    [T.WATER]:'#15345f',
+    [T.FOREST]:'#234f2b',
+    [T.PLAIN]:'#2b6e33',
+    [T.MOUNTAIN]:'#5d6472',
+    [T.TOWN]:'#f59e0b',
+    [T.DUNGEON]:'#6f2ecc',
+    [T.BOSS]:'#d04a48'
+  };
+  const walkable = new Set([T.FOREST,T.PLAIN,T.TOWN,T.DUNGEON,T.BOSS]);
+
+  // ----- Game state -----
+  let map = []; // [y][x]
+  let state = null; // player data
+  let log = [];
+  let runningBattle = null; // {enemy, turn} or null
+
+  // ----- Default starting data -----
+  function defaultState(){
+    return {
+      name:'Герой',
+      x:3,y:6, // starts near town
+      hp:30, maxHp:30, mp:10, maxMp:10,
+      atk:6, def:2,
+      lvl:1, xp:0, next:10,
+      gold:20,
+      items:{'Зелье':2,'Эфир':1},
+      quest:'Поговорить с жителем города',
+      flags:{metElder:false,bossDead:false},
+      createdAt: now()
+    };
+  }
+
+  // ----- Initialize / generate map -----
+  function genMap(){
+    map = Array.from({length:MAP_H}, ()=>Array.from({length:MAP_W}, ()=>T.PLAIN));
+    // simple noise-ish pattern
+    for(let y=0;y<MAP_H;y++){
+      for(let x=0;x<MAP_W;x++){
+        const n = Math.sin(x*1.4)+Math.cos(y*1.9)+Math.sin((x+y)*0.8);
+        if (n > 1.5) map[y][x] = T.MOUNTAIN;
+        else if (n < -1.5) map[y][x] = T.WATER;
+        else map[y][x] = (n > 0.6 ? T.FOREST : T.PLAIN);
+      }
+    }
+    // place town, dungeon, boss
+    map[6][3] = T.TOWN;
+    map[4][12] = T.DUNGEON;
+    map[9][16] = T.BOSS;
+    // make sure around special tiles are walkable
+    [[3,6],[12,4],[16,9]].forEach(([x,y])=>{
+      for(let dy=-1;dy<=1;dy++) for(let dx=-1;dx<=1;dx++){
+        const X=x+dx,Y=y+dy;
+        if (X>=0 && Y>=0 && X<MAP_W && Y<MAP_H && map[Y][X]===T.WATER) map[Y][X]=T.PLAIN;
+      }
+    });
+  }
+
+  // ----- Logging -----
+  function pushLog(s){
+    const t = new Date().toLocaleTimeString();
+    log.push(`[${t}] ${s}`);
+    if (log.length>200) log.shift();
+    renderLog();
+  }
+  function renderLog(){
+    logEl.innerHTML = log.slice().reverse().map(l=>`<div>${l}</div>`).join('');
+  }
+
+  // ----- Render map & minimap -----
+  function drawMap(){
+    // canvas full redraw
+    for(let y=0;y<MAP_H;y++){
+      for(let x=0;x<MAP_W;x++){
+        const t = map[y][x];
+        ctx.fillStyle = tileColors[t] || '#333';
+        ctx.fillRect(x*TILE, y*TILE, TILE, TILE);
+        // simple decoration
+        ctx.strokeStyle = 'rgba(0,0,0,0.2)';
+        ctx.strokeRect(x*TILE+0.5, y*TILE+0.5, TILE-1, TILE-1);
+        if (t === T.FOREST){
+          ctx.fillStyle = 'rgba(0,0,0,.06)';
+          for(let i=0;i<3;i++){
+            ctx.beginPath();
+            ctx.arc(x*TILE+8+rand(24), y*TILE+8+rand(24), 3+rand(3), 0, Math.PI*2);
+            ctx.fill();
+          }
+        }
+        if (t === T.MOUNTAIN){
+          ctx.fillStyle = 'rgba(255,255,255,.06)'; ctx.fillRect(x*TILE+12,y*TILE+8,16,12);
+        }
+        if (t === T.TOWN){
+          ctx.fillStyle = '#fff'; ctx.fillRect(x*TILE+12,y*TILE+12,16,12); ctx.fillStyle = '#f59e0b'; ctx.fillRect(x*TILE+16,y*TILE+8,8,8);
+        }
+        if (t === T.DUNGEON){
+          ctx.fillStyle = '#300a6b'; ctx.fillRect(x*TILE+10,y*TILE+10,20,20); ctx.fillStyle='#b19cfb'; ctx.fillRect(x*TILE+17,y*TILE+17,6,6);
+        }
+        if (t === T.BOSS){
+          ctx.fillStyle = '#111'; ctx.fillRect(x*TILE+10,y*TILE+10,20,20); ctx.fillStyle='#ef4444'; ctx.fillRect(x*TILE+18,y*TILE+18,4,4);
+        }
+      }
+    }
+    // draw player
+    drawPlayer();
+    // overlay text
+    overlay.textContent = `Позиция: (${state.x}, ${state.y})`;
+    // minimap
+    renderMinimap();
+  }
+
+  function drawPlayer(){
+    const px = state.x * TILE, py = state.y * TILE;
+    // player circle
+    ctx.beginPath();
+    ctx.fillStyle = '#fff';
+    ctx.arc(px + TILE/2, py + TILE/2, TILE/3.2, 0, Math.PI*2);
+    ctx.fill();
+    ctx.fillStyle = '#071427';
+    ctx.beginPath();
+    ctx.arc(px + TILE/2, py + TILE/2, TILE/6, 0, Math.PI*2);
+    ctx.fill();
+  }
+
+  function renderMinimap(){
+    mmGrid.innerHTML = '';
+    for(let y=0;y<MAP_H;y++){
+      for(let x=0;x<MAP_W;x++){
+        const d = document.createElement('div');
+        d.className = 'mm-cell';
+        d.style.background = tileColors[map[y][x]] || '#333';
+        if (x===state.x && y===state.y){
+          d.style.border = '1px solid #fff';
+          d.style.background = '#fff';
+        }
+        mmGrid.appendChild(d);
+      }
+    }
+  }
+
+  // ----- HUD render -----
+  function renderHUD(){
+    hpTxt.textContent = `${state.hp} / ${state.maxHp}`;
+    mpTxt.textContent = `${state.mp} / ${state.maxMp}`;
+    xpTxt.textContent = `${state.xp} / ${state.next}`;
+    pLvl.textContent = state.lvl;
+    pName.textContent = state.name;
+    hpBar.style.width = `${Math.max(0, state.hp / state.maxHp * 100)}%`;
+    mpBar.style.width = `${Math.max(0, state.mp / state.maxMp * 100)}%`;
+    xpBar.style.width = `${Math.min(100, state.xp / state.next * 100)}%`;
+    goldEl.textContent = state.gold;
+    questTitle.textContent = state.quest;
+    shopGold.textContent = state.gold;
+    renderInventory();
+  }
+
+  // ----- Inventory -----
+  function renderInventory(){
+    invList.innerHTML = '';
+    for(const key of Object.keys(state.items)){
+      const count = state.items[key];
+      if (count <= 0) continue;
+      const it = document.createElement('div');
+      it.className = 'item';
+      it.innerHTML = `<div>${key} <span class="note" style="margin-left:8px">x${count}</span></div><div><button data-item="${key}">Использовать</button></div>`;
+      invList.appendChild(it);
+    }
+    // attach handlers
+    $$('#invList button').forEach(b=>{
+      b.onclick = ()=>{ useItem(b.dataset.item); };
+    });
+  }
+
+  function useItem(name){
+    if (!state.items[name] || state.items[name] <= 0) { pushLog(`Нет предмета ${name}`); toast(`У тебя нет ${name}`); return; }
+    // if in battle, item acts in battle; else out of battle heal instantly
+    if (runningBattle){
+      battleUseItem(name);
+      return;
+    }
+    if (name === 'Зелье'){
+      const heal = 20;
+      state.hp = Math.min(state.maxHp, state.hp + heal);
+      state.items[name]--;
+      pushLog(`Использовано ${name} -> +${heal} HP`);
+      renderHUD();
+      toast(`+${heal} HP`);
+    } else if (name === 'Эфир'){
+      const mp = 8;
+      state.mp = Math.min(state.maxMp, state.mp + mp);
+      state.items[name]--;
+      pushLog(`Использовано ${name} -> +${mp} MP`);
+      renderHUD();
+      toast(`+${mp} MP`);
+    } else {
+      pushLog(`Использовано ${name}`);
+      state.items[name]--;
+      renderHUD();
+    }
+    saveAuto();
+  }
+
+  // ----- Toast UI -----
+  let toastTimer = null;
+  function toast(text, t=1800){
+    const el = document.createElement('div');
+    el.style.position='fixed'; el.style.left='50%'; el.style.transform='translateX(-50%)';
+    el.style.bottom='20px'; el.style.padding='10px 14px'; el.style.borderRadius='10px';
+    el.style.background='rgba(10,16,32,0.9)'; el.style.border='1px solid rgba(255,255,255,0.03)';
+    el.style.color='var(--text)'; el.style.boxShadow='0 8px 24px rgba(0,0,0,.5)'; el.textContent=text;
+    document.body.appendChild(el);
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(()=>{ el.style.transition='opacity .24s'; el.style.opacity=0; setTimeout(()=>el.remove(),240); }, t);
+  }
+
+  // ----- Movement and input -----
+  function canWalkTo(x,y){
+    if (x<0||y<0||x>=MAP_W||y>=MAP_H) return false;
+    return walkable.has(map[y][x]);
+  }
+
+  function tryMove(dx,dy){
+    if (runningBattle) return;
+    const nx = state.x + dx, ny = state.y + dy;
+    if (!canWalkTo(nx,ny)){
+      pushLog('Туда нельзя пройти.');
+      toast('Нельзя пройти');
+      return;
+    }
+    state.x = nx; state.y = ny;
+    renderHUD(); drawMap();
+    pushLog(`Ты переместился на (${state.x}, ${state.y})`);
+    onEnterTile(nx,ny);
+    saveAuto();
+  }
+
+  // Tile events
+  function onEnterTile(x,y){
+    const tile = map[y][x];
+    if (tile === T.TOWN){
+      pushLog('Ты вошёл в город. Можно поговорить или зайти в лавку.');
+      toast('Город: поговори с жителем или открой лавку');
+    } else if (tile === T.DUNGEON){
+      pushLog('Вход в подземелье. Здесь сильные враги — будь осторожен.');
+      toast('Подземелье: готовься к боям');
+      // random chance to spawn dungeon fight
+      if (Math.random() < 0.25) startBattle(makeEnemyForArea('подземелье'));
+    } else if (tile === T.BOSS){
+      // Boss trigger
+      if (!state.flags.bossDead){
+        pushLog('Ты нашёл логово Босса! Начинается сюжетный бой.');
+        toast('Логово Босса! Готовься к финалу');
+        startBattle(makeBoss());
+      } else {
+        pushLog('Логово пусто — босс уже побеждён.');
+        toast('Босс побеждён — кристалл спасён');
+      }
+    } else {
+      // random encounter on plains/forest
+      if ((tile === T.PLAIN || tile === T.FOREST) && Math.random() < 0.12){
+        startBattle(makeEnemyForArea(tile===T.FOREST ? 'лес' : 'равнина'));
+      }
+    }
+  }
+
+  // ----- Enemy factory -----
+  function makeEnemyForArea(area){
+    // create enemy with scaled stats by player level
+    const lvl = Math.max(1, state.lvl + (area==='подземелье'?1:0) + (area==='лес'?0:0));
+    if (Math.random()<0.12 && !state.flags.bossDead && area==='подземелье') {
+      return makeBoss();
+    }
+    const base = {
+      name: area==='лес' ? 'Дикий волк' : 'Гоблин',
+      lvl, hp: 10+lvl*6, atk: 3+lvl, def:1+Math.floor(lvl/2), mp:0, reward:{xp:5+lvl*2, gold:3+lvl}
+    };
+    return {...base};
+  }
+
+  function makeBoss(){
+    return {
+      name:'Владыка Кристаллов',
+      lvl: Math.max(3, state.lvl+2),
+      hp: 90 + state.lvl * 20,
+      atk: 12 + state.lvl*2,
+      def:6 + state.lvl,
+      mp:20,
+      reward:{xp: 80, gold: 120}
+    };
+  }
+
+  // ----- Battle system -----
+  function startBattle(enemy){
+    runningBattle = {
+      enemy: {...enemy},
+      turn: 'player',
+      defending: false,
+      lastAction: null
+    };
+    pushLog(`Начался бой с ${enemy.name} (ур. ${enemy.lvl})`);
+    renderBattle();
+    battleArea.classList.remove('hidden');
+    dialogText.textContent = `Бой с ${enemy.name}!`;
+  }
+
+  function endBattle(victory){
+    if (!runningBattle) return;
+    const enemy = runningBattle.enemy;
+    if (victory){
+      pushLog(`Победа! Получено ${enemy.reward.xp} XP и ${enemy.reward.gold} золота.`);
+      toast(`Победа! +${enemy.reward.xp} XP`);
+      state.xp += enemy.reward.xp;
+      state.gold += enemy.reward.gold;
+      // small item drops
+      if (Math.random() < 0.3) {
+        state.items['Зелье'] = (state.items['Зелье']||0) + 1;
+        pushLog('Найдено Зелье!');
+      }
+      if (enemy.name === 'Владыка Кристаллов'){ state.flags.bossDead = true; state.quest = 'Вернись в город — ты герой!'; pushLog('Квест обновлён: вернись в город'); }
+      checkLevelUp();
+    } else {
+      pushLog('Ты проиграл бой. Возвращён в город, теряешь немного золота.');
+      state.gold = Math.max(0, state.gold - Math.floor(state.gold*0.25));
+      state.hp = Math.max(1, Math.floor(state.maxHp*0.5));
+      state.mp = Math.max(0, Math.floor(state.maxMp*0.5));
+      toast('Поражение — ты пережил, но потерял золото');
+      // teleport to town
+      for(let y=0;y<MAP_H;y++) for(let x=0;x<MAP_W;x++) if (map[y][x]===T.TOWN){ state.x=x; state.y=y; }
+    }
+    runningBattle = null;
+    battleArea.classList.add('hidden');
+    renderHUD();
+    drawMap();
+    saveAuto();
+  }
+
+  function checkLevelUp(){
+    while(state.xp >= state.next){
+      state.xp -= state.next;
+      state.lvl += 1;
+      state.maxHp += 8;
+      state.maxMp += 2;
+      state.atk += 2;
+      state.def += 1;
+      state.hp = state.maxHp;
+      state.mp = state.maxMp;
+      state.next = Math.floor(state.next * 1.6) + 5;
+      pushLog(`Уровень повышен! Теперь ты ур. ${state.lvl}`);
+      toast(`Уровень ${state.lvl}! +статистики`);
+    }
+  }
+
+  // Player actions in battle
+  function playerAction(action){
+    if (!runningBattle) return;
+    const B = runningBattle;
+    const enemy = B.enemy;
+    turnInfo.textContent = 'Твой';
+    battleLog.innerHTML = '';
+    if (action === 'atk'){
+      const dmg = Math.max(0, state.atk + rand(4) - enemy.def);
+      enemy.hp -= dmg;
+      pushBattle(`${state.name} атакует и наносит ${dmg} урона.`);
+      B.lastAction = `atk`;
+    } else if (action === 'fire'){
+      if (state.mp < 5){ pushBattle('Нет MP для Огненного шара.'); toast('Недостаточно MP'); return; }
+      state.mp -= 5;
+      const dmg = Math.max(0, (state.atk+8) + rand(6) - Math.floor(enemy.def/2));
+      enemy.hp -= dmg;
+      pushBattle(`${state.name} использует Огненный шар — ${dmg} урона!`);
+      B.lastAction = `fire`;
+    } else if (action === 'heal'){
+      if (state.mp < 4){ pushBattle('Нет MP для лечения.'); toast('Недостаточно MP'); return; }
+      state.mp -= 4;
+      const heal = 12 + rand(8);
+      state.hp = Math.min(state.maxHp, state.hp + heal);
+      pushBattle(`${state.name} лечится на ${heal} HP.`);
+      B.lastAction = `heal`;
+    } else if (action === 'def'){
+      B.defending = true;
+      pushBattle(`${state.name} встал в защиту (меньше урона до следующего хода).`);
+      B.lastAction = `def`;
+    } else if (action === 'item'){
+      // show available items for battle
+      const keys = Object.keys(state.items).filter(k=>state.items[k]>0);
+      if (keys.length===0){ pushBattle('Нет доступных предметов'); return; }
+      // use first item for simplicity in UI; open prompt
+      const name = keys[0];
+      battleUseItem(name);
+      return;
+    } else if (action === 'run'){
+      // chance to escape
+      if (Math.random() < 0.5){
+        pushBattle('Удачный отход — ты убежал из боя.');
+        toast('Убежал');
+        runningBattle = null;
+        battleArea.classList.add('hidden');
+        return;
+      } else {
+        pushBattle('Не удалось убежать!');
+      }
+    }
+    renderHUD();
+    if (enemy.hp <= 0){
+      endBattle(true);
+      return;
+    }
+    // enemy turn after small delay
+    setTimeout(()=>enemyTurn(), 600);
+  }
+
+  function battleUseItem(name){
+    if (!runningBattle) return;
+    if (!state.items[name] || state.items[name] <= 0){ pushBattle('Нет такого предмета'); return; }
+    if (name === 'Зелье'){
+      const heal = 24;
+      state.hp = Math.min(state.maxHp, state.hp + heal);
+      state.items[name]--;
+      pushBattle(`Использовано ${name}: +${heal} HP`);
+    } else if (name === 'Эфир'){
+      const mp = 12;
+      state.mp = Math.min(state.maxMp, state.mp + mp);
+      state.items[name]--;
+      pushBattle(`Использовано ${name}: +${mp} MP`);
+    } else {
+      state.items[name]--;
+      pushBattle(`Использовано ${name}`);
+    }
+    renderHUD();
+  }
+
+  function pushBattle(s){
+    const p = document.createElement('div'); p.textContent = s; battleLog.appendChild(p);
+    battleLog.scrollTop = battleLog.scrollHeight;
+    pushLog(s);
+  }
+
+  function enemyTurn(){
+    if (!runningBattle) return;
+    const B = runningBattle;
+    const e = B.enemy;
+    // simple AI: attack or special if boss
+    if (e.name === 'Владыка Кристаллов' && Math.random() < 0.18 && e.mp >= 6){
+      // boss casts heavy strike
+      e.mp -= 6;
+      const dmg = Math.max(0, e.atk + 6 + rand(8) - state.def - (B.defending?4:0));
+      state.hp -= dmg;
+      pushBattle(`${e.name} использует Кристальный шквал и наносит ${dmg} урона!`);
+    } else {
+      // normal attack
+      const dmg = Math.max(0, e.atk + rand(4) - state.def - (B.defending?3:0));
+      state.hp -= dmg;
+      pushBattle(`${e.name} атакует и наносит ${dmg} урона.`);
+    }
+    B.defending = false; // defense lasts one enemy hit
+    renderHUD();
+    if (state.hp <= 0){
+      endBattle(false);
+      return;
+    }
+    // back to player
+    turnInfo.textContent = 'Твой';
+  }
+
+  function renderBattle(){
+    if (!runningBattle) return;
+    const e = runningBattle.enemy;
+    enemyName.textContent = e.name;
+    enemyLevel.textContent = `ур. ${e.lvl}`;
+    enemyStats.textContent = `HP: ${e.hp}  ATK: ${e.atk}  DEF: ${e.def}`;
+    battleLog.innerHTML = '';
+  }
+
+  // ----- Shop -----
+  const shopItems = [
+    {id:'Зелье', price:8, desc:'Восстанавливает 20 HP'},
+    {id:'Эфир', price:12, desc:'Восстанавливает 8 MP'},
+    {id:'Меч +1', price:40, desc:'Увеличивает ATK +3', equip:true}
+  ];
+
+  function openShop(){
+    shopArea.classList.remove('hidden');
+    dialogText.classList.add('hidden');
+    $('#shopList').innerHTML = '';
+    shopGold.textContent = state.gold;
+    shopItems.forEach(it=>{
+      const d = document.createElement('div');
+      d.className = 'item';
+      d.innerHTML = `<div><strong>${it.id}</strong><div class="note">${it.desc}</div></div>
+        <div><div class="note" style="text-align:right">${it.price} 💰</div><button data-buy="${it.id}">Купить</button></div>`;
+      $('#shopList').appendChild(d);
+    });
+    $$('#shopList button').forEach(b=>b.onclick = ()=>buyItem(b.dataset.buy));
+  }
+  function closeShop(){
+    shopArea.classList.add('hidden');
+    dialogText.classList.remove('hidden');
+    saveAuto();
+  }
+  function buyItem(id){
+    const it = shopItems.find(s=>s.id===id);
+    if (!it) return;
+    if (state.gold < it.price) { pushLog('Недостаточно золота'); toast('Нету золота'); return; }
+    state.gold -= it.price;
+    if (it.equip){
+      if (id === 'Меч +1') state.atk += 3;
+      pushLog(`Куплен ${id} — эффект применён.`);
+      toast(`Куплен ${id}`);
+    } else {
+      state.items[id] = (state.items[id]||0) + 1;
+      pushLog(`Куплен ${id} x1`);
+      toast(`Куплено ${id}`);
+    }
+    renderHUD();
+    shopGold.textContent = state.gold;
+  }
+
+  // ----- Save / Load -----
+  function saveGame(){
+    const pack = {state, map, log};
+    localStorage.setItem(storageKey, JSON.stringify(pack));
+    toast('Сохранено');
+    pushLog('Игра сохранена.');
+  }
+  function loadGame(){
+    const raw = localStorage.getItem(storageKey);
+    if (!raw){ toast('Сохранений не найдено'); pushLog('Нет сохранений'); return false; }
+    try {
+      const pack = JSON.parse(raw);
+      state = pack.state || defaultState();
+      map = pack.map || map;
+      log = pack.log || [];
+      pushLog('Сохранение загружено.');
+      renderHUD(); drawMap(); renderLog();
+      return true;
+    } catch(e){
+      console.error(e); toast('Ошибка загрузки'); return false;
+    }
+  }
+  function saveAuto(){
+    // save quietly (but not too often)
+    try { localStorage.setItem(storageKey, JSON.stringify({state,map,log})); } catch(e){}
+  }
+  function resetGame(){
+    if (!confirm('Сбросить игру? Все несохранённые данные будут потеряны.')) return;
+    localStorage.removeItem(storageKey);
+    startNewGame();
+  }
+
+  // ----- New game -----
+  function startNewGame(){
+    genMap();
+    state = defaultState();
+    // place player near town tile
+    for(let y=0;y<MAP_H;y++){ for(let x=0;x<MAP_W;x++){ if (map[y][x]===T.TOWN){ state.x=x; state.y=y+1; } } }
+    log = [];
+    pushLog('Начата новая игра');
+    renderHUD(); drawMap(); renderLog();
+    saveAuto();
+  }
+
+  // ----- Input handlers -----
+  document.addEventListener('keydown', (e)=>{
+    const key = e.key;
+    if (runningBattle){
+      // space/enter default to attack
+      if (key === ' ' || key === 'Enter') { playerAction('atk'); e.preventDefault(); return; }
+      if (key === '1') { playerAction('atk'); e.preventDefault(); return; }
+      if (key === '2') { playerAction('fire'); e.preventDefault(); return; }
+      if (key === '3') { playerAction('heal'); e.preventDefault(); return; }
+      if (key === '4') { playerAction('def'); e.preventDefault(); return; }
+      if (key === 'i' || key === 'I') { playerAction('item'); e.preventDefault(); return; }
+    } else {
+      // movement
+      if (['ArrowUp','w','W'].includes(key)) { tryMove(0,-1); e.preventDefault(); return; }
+      if (['ArrowDown','s','S'].includes(key)) { tryMove(0,1); e.preventDefault(); return; }
+      if (['ArrowLeft','a','A'].includes(key)) { tryMove(-1,0); e.preventDefault(); return; }
+      if (['ArrowRight','d','D'].includes(key)) { tryMove(1,0); e.preventDefault(); return; }
+    }
+  });
+
+  // Buttons
+  $('#newBtn').onclick = ()=>startNewGame();
+  $('#saveBtn').onclick = ()=>saveGame();
+  $('#loadBtn').onclick = ()=>{ if (!loadGame()) toast('Загрузка не удалась'); };
+  $('#resetBtn').onclick = ()=>resetGame();
+  $('#clearLog').onclick = ()=>{ log=[]; renderLog(); pushLog('Журнал очищен'); };
+  $('#talkBtn').onclick = ()=>{
+    if (map[state.y][state.x]===T.TOWN){
+      // dialog in town: talk to elder
+      if (!state.flags.metElder){
+        dialogText.textContent = 'Старейшина: "Молодец, путешественник. В подземелье пробуждается злой Владыка Кристаллов. Победи его и спаси нас."';
+        pushLog('Поговорил с жителем — квест обновлён');
+        state.flags.metElder = true;
+        state.quest = 'Отправляйся в подземелье и победи Владыку Кристаллов';
+        toast('Новый квест!');
+        renderHUD();
+        saveAuto();
+      } else {
+        dialogText.textContent = 'Старейшина: "Спасибо за помощь. Кристалл в безопасности."';
+      }
+    } else {
+      dialogText.textContent = 'Здесь нечего сказать.';
+    }
+  };
+  $('#openShopBtn').onclick = ()=>openShop();
+  $('#closeShopBtn').onclick = ()=>closeShop();
+
+  // Battle controls
+  $$('.battle-controls .btn').forEach(b=>{
+    b.onclick = ()=>playerAction(b.dataset.act);
+  });
+  // The three main battle buttons in DOM are above; map them:
+  $$('.battle-controls .btn').forEach(btn=>{
+    // not all exist in our DOM; safe guard
+    if (btn.dataset.act) btn.onclick = ()=>playerAction(btn.dataset.act);
+  });
+
+  // attach the battle-area buttons (we used .btn above)
+  actionPanel.addEventListener('click', (e)=>{
+    const target = e.target;
+    if (target.matches('[data-act]')) {
+      const act = target.dataset.act;
+      if (runningBattle) playerAction(act);
+      else toast('Нет текущего боя');
+    }
+  });
+
+  // Mobile controls
+  $('#btnUp').onclick = ()=>tryMove(0,-1);
+  $('#btnDown').onclick = ()=>tryMove(0,1);
+  $('#btnLeft').onclick = ()=>tryMove(-1,0);
+  $('#btnRight').onclick = ()=>tryMove(1,0);
+
+  // Inventory buttons (event delegation)
+  invList.addEventListener('click', (e)=>{
+    if (e.target.matches('button')){
+      const item = e.target.dataset.item || e.target.getAttribute('data-item') || e.target.datasetBuy;
+      // our generated items buttons have dataset item
+      if (e.target.dataset.item) useItem(e.target.dataset.item);
+    }
+  });
+
+  // Shop buy handling - delegation
+  $('#shopList') && $('#shopList').addEventListener('click', (e)=>{ if (e.target.matches('button')) buyItem(e.target.dataset.buy); });
+
+  // ----- Auto-save every 15s (light) -----
+  setInterval(()=>{ saveAuto(); }, 15_000);
+
+  // ----- Initialization -----
+  function init(){
+    genMap();
+    // try load auto if exists
+    if (!loadGame()){
+      startNewGame();
+    } else {
+      // ensure map exists
+      if (!map || map.length===0) genMap();
+      renderHUD(); drawMap(); renderLog();
+    }
+    // render initial UI states
+    renderHUD();
+    drawMap();
+    pushLog('Игра готова. Удачи!');
+    // attach inventory events
+    renderInventory();
+    // Setup shop list area placeholder
+    // attach shop event delegation properly
+    $('#shopList') && $('#shopList').addEventListener('click', (e)=>{ if (e.target.matches('button')) buyItem(e.target.datasetBuy || e.target.dataset.buy); });
+  }
+
+  // ----- Helpers for item usage from buttons -----
+  function buyItem(name){
+    // fallback to shopItems definition
+    const list = {
+      'Зелье':8, 'Эфир':12, 'Меч +1':40
+    };
+    const price = list[name];
+    if (!price) return;
+    if (state.gold < price){ pushLog('Недостаточно золота'); toast('Нету золота'); return; }
+    state.gold -= price;
+    if (name === 'Меч +1'){ state.atk += 3; pushLog('Куплен Меч +1 — ATK +3'); toast('Оружие улучшено'); }
+    else { state.items[name] = (state.items[name]||0) + 1; pushLog(`Куплен ${name}`); toast(`${name} куплен`); }
+    renderHUD(); saveAuto();
+  }
+
+  // Expose useItem for delegation above
+  function useItem(name){
+    if (!name) return;
+    if (!state.items[name] || state.items[name] <= 0){ toast('Нет такого предмета'); return; }
+    if (runningBattle){
+      battleUseItem(name);
+    } else {
+      // out of battle usage
+      if (name === 'Зелье'){
+        const heal = 20;
+        state.hp = Math.min(state.maxHp, state.hp + heal);
+        state.items[name]--;
+        pushLog(`Использовано ${name} +${heal} HP`);
+        toast(`+${heal} HP`);
+      } else if (name === 'Эфир'){
+        const mp = 8;
+        state.mp = Math.min(state.maxMp, state.mp + mp);
+        state.items[name]--;
+        pushLog(`Использован ${name} +${mp} MP`);
+        toast(`+${mp} MP`);
+      } else {
+        state.items[name]--;
+        pushLog(`Использован ${name}`);
+      }
+      renderHUD(); saveAuto();
+    }
+  }
+  // small adapter for event delegation of invList: re-render and attach buttons with dataset item
+  function renderInventory(){
+    invList.innerHTML = '';
+    for (const [k,v] of Object.entries(state.items)){
+      if (v <= 0) continue;
+      const div = document.createElement('div');
+      div.className = 'item';
+      div.innerHTML = `<div>${k} <span class="note" style="margin-left:8px">x${v}</span></div>
+        <div><button data-item="${k}">Использовать</button></div>`;
+      invList.appendChild(div);
+    }
+    invList.querySelectorAll('button').forEach(b=>{
+      b.onclick = ()=>useItem(b.dataset.item);
+    });
+  }
+  function pushLog(s){
+    const time = new Date().toLocaleTimeString();
+    log.push(`[${time}] ${s}`);
+    if (log.length > 300) log.shift();
+    renderLog();
+  }
+
+  function renderLog(){
+    logEl.innerHTML = log.slice().reverse().map(l=>`<div>${l}</div>`).join('');
+  }
+
+  init();
+
+  window.CQ = {
+    state, map, genMap, drawMap, startBattle, makeBoss, saveGame, loadGame, pushLog
+  };
+
+})();
+    </script>
+  </body>
+</html>
